@@ -51,7 +51,7 @@ def put(name, lines):
 
 
 def short_name(line):
-    for a, b in (("FT (findings) &", "Finding-only FT &"), ("FT + ", BS + "quad + ")):
+    for a, b in (("FT (findings) &", "Finding-only FT &"), ("FT + ", BS + "quad + "), ("STEER + KD &", "STEER + $L_{KL}$ &")):
         if line.startswith(a):
             return b + line[len(a):]
     return line
@@ -144,7 +144,7 @@ for r in rows("tab_neg_paired_rows.tex"):
     if r is None:
         continue
     name = r[0].replace(" vs STEER", "").replace(" vs KD", "")
-    name = name.replace("+ ", "+\\,").replace("weight EMA in one run", "weight EMA").replace("KD weight", "distillation weight")
+    name = name.replace("+ ", "+\\,").replace("weight EMA in one run", "weight EMA").replace("KD weight", "$L_{KL}$ weight")
     out.append(end([name] + r[1:6] + ["", "", ""]))
 write("tab_paired_v3_rows.tex", out)
 

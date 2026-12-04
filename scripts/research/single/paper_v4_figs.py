@@ -74,7 +74,7 @@ def fig_steer(N: dict) -> None:
     plt = setup()
     C = N["curves"]
     S = N["systems"]
-    series = [("steer", C1, "o", "STEER"), ("kd", C2, "s", "STEER+KD"), ("axis", C3, "^", "post-hoc axis")]
+    series = [("steer", C1, "o", "STEER"), ("kd", C2, "s", "STEER+$L_{KL}$"), ("axis", C3, "^", "post-hoc axis")]
     if "yoto" in C:  # S15: loss-conditional baseline (network conditioned on w), slot 6 of the fixed palette order
         series.append(("yoto", C6, "v", "YOTO"))
     fig, axes = plt.subplots(1, 3, figsize=(TEXTW, 1.6), gridspec_kw={"width_ratios": [1, 1, 0.9], "wspace": 0.48})
@@ -238,7 +238,7 @@ def fig_method() -> None:
     box(0.2, 0.37, 0.66, 0.14, "$L_{steer}$: $\\mathrm{sim}_w$ matched to $R_w$\n$w\\sim U(0,1)$ per anchor")
     arrow((0.36, 0.62), (0.42, 0.515))
     arrow((0.64, 0.62), (0.6, 0.515))
-    box(0.0, 0.1, 0.2, 0.12, "$L_{KD}$")
+    box(0.0, 0.1, 0.2, 0.12, "$L_{KL}$")
     box(0.32, 0.1, 0.62, 0.12, "teacher: 9 frozen\nencoders, no labels", fc="#ffffff")
     arrow((0.32, 0.16), (0.205, 0.16))
     arrow((0.24, 0.62), (0.12, 0.225))
