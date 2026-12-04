@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benzer Lezyon Arama</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1f2328; --muted: #5f656d; --line: #dcdad3;
+  --blue: #2f5f8a; --orange: #c8641f; --orange-bg: #fbe9dc; --blue-bg: #e3edf6; --grey-bg: #eceae4;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16181b; --panel: #1f2226; --ink: #e8e6e1; --muted: #a2a7ad; --line: #34383d;
+          --blue: #7fb0dc; --orange: #f0a067; --orange-bg: #4a2f1c; --blue-bg: #1f3347; --grey-bg: #2a2d31; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 20px 24px 8px; }
+h1 { margin: 0; font-size: 24px; font-weight: 650; }
+.sub { color: var(--muted); margin-top: 2px; }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 16px 24px 32px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+select, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--blue); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; max-height: 52vh; overflow-y: auto; margin-top: 10px; padding-right: 4px; }
+.grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
+.grid img.sel { border-color: var(--orange); }
+.count { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.slider { margin: 4px 0 18px; }
+.slider input { width: 100%; accent-color: var(--orange); }
+.ends { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.ends .a { color: var(--blue); } .ends .b { color: var(--orange); }
+.wval { text-align: center; font-size: 13px; color: var(--muted); }
+.top { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.query img { width: 220px; height: 220px; object-fit: cover; border-radius: 10px; border: 3px solid var(--orange); }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--grey-bg); color: var(--ink); }
+.tag.same-b { background: var(--orange); color: #fff; }
+.tag.same-f { background: var(--blue-bg); color: var(--blue); font-weight: 600; }
+.tag.mal { background: #7a2a2a; color: #fff; } .tag.ben { background: #2f6b4a; color: #fff; }
+.summary { flex: 1; min-width: 240px; }
+.summary .big { font-size: 28px; font-weight: 650; }
+.summary p { margin: 4px 0; }
+.results { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+@media (max-width: 700px) { .results { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.card { position: relative; }
+.card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.card .rank { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 1px 7px; border-radius: 999px; }
+.card .new { position: absolute; top: 6px; right: 6px; background: var(--orange); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 999px; }
+.note { color: var(--muted); font-size: 13px; margin-top: 18px; }
+.fullhead { margin: 26px 0 10px; font-size: 16px; font-weight: 650; }
+.fulls { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .fulls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fullfig { margin: 0; }
+.fullbox { position: relative; background: #000; border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+.fullbox img { width: 100%; display: block; }
+.fullbox .bb { position: absolute; border: 2px solid var(--orange); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.fullfig.q .fullbox { outline: 3px solid var(--orange); }
+.fullfig figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+#zoom { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+#zoom .fullbox { height: 92vh; cursor: zoom-out; }
+#zoom .fullbox img { height: 92vh; width: auto; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Benzer lezyon arama</h1>
+  <div class="sub">Bir lezyon seçin, ayarı kaydırın. Ayar sola yakınken aynı <b>bulgu türündeki</b>, sağa yakınken aynı <b>BI-RADS kategorisindeki</b> lezyonlar öne çıkar.</div>
+</header>
+<main>
+  <section class="panel">
+    <h2>Sorgu lezyonu</h2>
+    <label for="set">Veri seti</label>
+    <select id="set">
+      <option value="test">VinDr-Mammo test (Vietnam, 358 lezyon)</option>
+      <option value="cmmd">CMMD (Çin, 1.702 lezyon, biyopsi sonuçlu)</option>
+    </select>
+    <div class="row">
+      <div><label for="ff">Bulgu</label>
+        <select id="ff"><option value="">Hepsi</option><option>Kitle</option><option>Kalsifikasyon</option><option>Distorsiyon</option></select></div>
+      <div><label for="fb">BI-RADS</label>
+        <select id="fb"><option value="">Hepsi</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="rand">Rastgele vaka</button></div>
+    <div class="grid" id="grid"></div>
+    <div class="count" id="count"></div>
+  </section>
+
+  <section class="panel">
+    <div class="slider">
+      <div class="ends"><span class="a">Bulgu türü</span><span class="b">BI-RADS kategorisi</span></div>
+      <input id="w" type="range" min="0" max="10" value="0" aria-label="Benzerlik ayarı">
+      <div class="wval" id="wval"></div>
+    </div>
+    <div class="top">
+      <div class="query"><img id="qimg" alt="Sorgu lezyonu"><div class="tags" id="qtags"></div></div>
+      <div class="summary" id="summary"></div>
+    </div>
+    <div class="results" id="results"></div>
+    <div id="fullwrap" hidden>
+      <div class="fullhead">Tam mamogramlar (turuncu kutu: lezyon; büyütmek için tıklayın)</div>
+      <div class="fulls" id="fulls"></div>
+    </div>
+    <div class="note">
+      Aynı hastanın lezyonları sonuçlardan çıkarılır. "Yeni" etiketi, ayar en soldayken ilk 5'te olmayan lezyonları gösterir.
+      Turuncu BI-RADS etiketi sorguyla aynı kategori demektir. Model: <span id="model"></span>. Araştırma amaçlıdır, tanı aracı değildir.
+    </div>
+  </section>
+</main>
+<div id="zoom"></div>
+<script src="data.js"></script>
+<script src="full.js"></script>
+<script>
+const D = window.DEMO;
+if (!D) {
+  document.querySelector('main').innerHTML = '<section class="panel">Veri bulunamadı. Bu dosya yalnızca şablondur. Demoyu açmak için <b>results\\research_2026_09\\single\\demo_static\\demo_ac.bat</b> dosyasına çift tıklayın.</section>';
+  throw new Error('data.js missing');
+}
+const K = 5;
+const sets = {};
+for (const [name, v] of Object.entries(D.sets)) {
+  const dec = b => new Float32Array(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+  sets[name] = { items: v.items, z: dec(v.z), s: dec(v.s), dim: v.dim };
+}
+document.getElementById('model').textContent = D.model;
+const $ = id => document.getElementById(id);
+let cur = { set: 'test', q: null };
+
+function rank(S, q, w) {
+  const n = S.items.length, d = S.dim, rho2 = 2 * D.rho * D.rho, out = [];
+  const qp = S.items[q].p, qo = q * d;
+  for (let j = 0; j < n; j++) {
+    if (j === q || S.items[j].p === qp) continue;
+    let c = 0; const jo = j * d;
+    for (let k = 0; k < d; k++) c += S.z[qo + k] * S.z[jo + k];
+    const ds = S.s[q] - S.s[j];
+    out.push([w * c + (1 - w) * Math.exp(-ds * ds / rho2), j]);
+  }
+  out.sort((a, b) => b[0] - a[0]);
+  return out.slice(0, K).map(x => x[1]);
+}
+
+const img = (set, i) => `img/${set}_${i}.jpg`;
+function tags(it, q) {
+  const f = it.f.map(x => `<span class="tag ${q && q.f.includes(x) ? 'same-f' : ''}">${x}</span>`).join('');
+  const b = it.b == null ? '' : `<span class="tag ${q && q.b === it.b ? 'same-b' : ''}">BI-RADS ${it.b}</span>`;
+  const p = it.path ? `<span class="tag ${it.path.startsWith('K') ? 'mal' : 'ben'}">${it.path}</span>` : '';
+  return f + b + p;
+}
+
+function render() {
+  const S = sets[cur.set]; if (cur.q == null) return;
+  const pos = +$('w').value, w = 1 - pos / 10;
+  $('wval').textContent = `w = ${w.toFixed(1)}`;
+  const q = S.items[cur.q];
+  $('qimg').src = img(cur.set, cur.q);
+  $('qtags').innerHTML = tags(q, null);
+  const base = new Set(rank(S, cur.q, 1));
+  const top = rank(S, cur.q, w);
+  $('results').innerHTML = top.map((j, r) => {
+    const it = S.items[j];
+    return `<div class="card"><img src="${img(cur.set, j)}" alt="Benzer lezyon ${r + 1}"><span class="rank">${r + 1}</span>${base.has(j) ? '' : '<span class="new">yeni</span>'}<div class="tags">${tags(it, q)}</div></div>`;
+  }).join('');
+  const sameF = top.filter(j => S.items[j].f.some(x => q.f.includes(x))).length;
+  const sameB = top.filter(j => S.items[j].b === q.b).length;
+  const mad = top.reduce((a, j) => a + Math.abs(S.items[j].b - q.b), 0) / top.length;
+  let html = `<p class="big">${sameF}/5 · ${sameB}/5</p><p>${sameF} lezyon aynı bulgu türünde, ${sameB} lezyon aynı BI-RADS kategorisinde.</p><p>Ortalama BI-RADS farkı: ${mad.toFixed(1)}</p>`;
+  if (q.path) {
+    const sameP = top.filter(j => S.items[j].path === q.path).length;
+    html += `<p>${sameP}/5 aynı biyopsi sonucuna sahip.</p>`;
+  }
+  html += `<p style="color:var(--muted)">${5 - top.filter(j => base.has(j)).length} lezyon, ayar en soldayken listede yoktu.</p>`;
+  $('summary').innerHTML = html;
+  renderFull(S, q, top);
+  document.querySelectorAll('#grid img').forEach(el => el.classList.toggle('sel', +el.dataset.i === cur.q));
+}
+
+function fullFig(i, cap, isQ) {
+  const F = window.FULL && window.FULL[cur.set];
+  if (!F || !F[i]) return '';
+  const [src, b] = F[i];
+  const bb = `left:${b[0] * 100}%;top:${b[1] * 100}%;width:${(b[2] - b[0]) * 100}%;height:${(b[3] - b[1]) * 100}%`;
+  return `<figure class="fullfig${isQ ? ' q' : ''}"><div class="fullbox"><img src="${src}" alt="${cap}"><div class="bb" style="${bb}"></div></div><figcaption>${cap}</figcaption></figure>`;
+}
+function renderFull(S, q, top) {
+  if (!window.FULL) { $('fullwrap').hidden = true; return; }
+  $('fullwrap').hidden = false;
+  const lab = it => `${it.f.join(' + ')} · BI-RADS ${it.b}${it.path ? ' · ' + it.path : ''}`;
+  $('fulls').innerHTML = fullFig(cur.q, 'Sorgu: ' + lab(q), true) + top.map((j, r) => fullFig(j, `${r + 1}. ${lab(S.items[j])}`, false)).join('');
+}
+$('fulls').addEventListener('click', e => {
+  const box = e.target.closest('.fullbox'); if (!box) return;
+  $('zoom').innerHTML = box.outerHTML; $('zoom').style.display = 'flex';
+});
+$('zoom').addEventListener('click', () => { $('zoom').style.display = 'none'; });
+
+function filtered() {
+  const S = sets[cur.set], f = $('ff').value, b = $('fb').value;
+  return S.items.map((it, i) => [it, i]).filter(([it]) => (!f || it.f.includes(f)) && (!b || it.b === +b)).map(x => x[1]);
+}
+function fillGrid() {
+  const ids = filtered();
+  $('grid').innerHTML = ids.map(i => `<img src="${img(cur.set, i)}" data-i="${i}" alt="Lezyon ${i}">`).join('');
+  $('count').textContent = `${ids.length} lezyon. Sorgu olarak seçmek için tıklayın.`;
+  if (cur.q == null || !ids.includes(cur.q)) cur.q = ids.length ? ids[0] : null;
+  render();
+}
+$('grid').addEventListener('click', e => { if (e.target.dataset.i != null) { cur.q = +e.target.dataset.i; render(); } });
+$('set').addEventListener('change', e => { cur.set = e.target.value; cur.q = null; fillGrid(); });
+$('ff').addEventListener('change', fillGrid);
+$('fb').addEventListener('change', fillGrid);
+$('w').addEventListener('input', render);
+$('rand').addEventListener('click', () => { const ids = filtered(); if (ids.length) { cur.q = ids[Math.floor(Math.random() * ids.length)]; render(); } });
+cur.q = 308;
+fillGrid();
+$('w').value = 5; render();
+</script>
+</body>
+</html>

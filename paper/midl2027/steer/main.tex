@@ -1,0 +1,407 @@
+\documentclass{midl} % Include author names
+
+% MIDL 2027-format full-paper draft of the STEER study (ported from paper/lncs_v4).
+% Table rows are generated (tables/*_rows.tex) from results/research_2026_09/single/paper_v4/numbers.json;
+% the *_v3_rows.tex files are reformatted copies (scratchpad script tables_v3.py).
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+
+\makeatletter
+\let\inputrows\@@input % expandable input, needed for table rows inside tabular
+% tighter gap between caption and float body (the class default is a full blank line)
+\renewcommand{\tableconts}[3]{#2\label{#1}\vskip 5pt{\centering #3\par}}
+\renewcommand{\figureconts}[3]{{\centering #3\par}\vskip 4pt #2\label{#1}}
+\makeatother
+% let floats share pages with text more freely, so that pages are not left half empty
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\raggedbottom % no stretched gaps between paragraphs
+
+\newcommand{\Sim}{\mathrm{sim}}
+\newcommand{\Jac}{\mathrm{Jac}}
+\newenvironment{tightlist}{\begingroup\setlength{\topsep}{3pt}\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}}{\end{itemize}\endgroup}
+
+\jmlrvolume{-- Under Review}
+\jmlryear{2027}
+\jmlrworkshop{Full Paper -- MIDL 2027 submission}
+\editors{Under Review for MIDL 2027}
+
+\title[STEER: Steerable Contrastive Learning for Lesion Retrieval]{STEER: Steerable Contrastive Learning for Finding and Suspicion Aware Mammography Lesion Retrieval}
+
+\midlauthor{\Name{Gökalp Eren Akol} \Email{akol25@itu.edu.tr}\\
+\Name[İ. Öksüz]{İlkay Öksüz} \Email{oksuzilkay@itu.edu.tr}\\
+\addr Department of Computer Engineering, Istanbul Technical University, Istanbul, T\"{u}rkiye}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+When a radiologist compares a lesion with previously diagnosed ones, the question may be what the lesion is, answered by lesions of the same finding type, or how suspicious it is, answered by lesions of a similar BI-RADS category, which helps to decide on biopsy. Retrieval models are trained for one meaning, usually finding type, and this fine-tuning removes much of the BI-RADS information. We propose STEER, a steerable graded contrastive loss that trains one model for the whole range between the two. The model scores two lesions by mixing how alike they look (an embedding) with how close they are in BI-RADS category (a single suspicion axis), in the same way that the training target mixes shared findings with BI-RADS distance, so the reader chooses the weight $w$ at query time on a gallery embedded once. STEER also retrieves lesions of the same finding type significantly better than finding-only fine-tuning, both on the VinDr-Mammo test split and on 1,702 external CMMD lesions without adaptation ($p\le0.006$). Moving $w$ to 0.5 replaces 72\% of the five nearest neighbours and brings them closer in BI-RADS category at no cost in finding retrieval on VinDr-Mammo. The suspicion axis never saw a biopsy result, but it ranks biopsy-proven malignancy on CMMD with an AUC of 0.78.
+\end{abstract}
+
+\begin{keywords}
+Content-based image retrieval, mammography, contrastive learning, multi-objective learning, ordinal regression, BI-RADS.
+\end{keywords}
+
+% ------------------------------------------------------------------------------------------------
+\section{Introduction}
+
+The foundation of the mammography interpretation process is comparison. When encountering a suspicious mass, a radiologist compares it against previously observed benign and malignant masses. Content-based image retrieval (CBIR) systems support this process by retrieving previously diagnosed lesions that resemble the lesion under review. However, the benefits observed in reader studies have been limited and have varied from case to case \citep{muramatsu2010similar,muramatsu2013usefulness}. We believe one reason for this is that an image retrieval system typically addresses a single, fixed question, whereas the question a radiologist asks may shift depending on the specific task at hand.
+
+When the goal is to characterise a lesion, ``similar'' cases are defined as those sharing the same type of finding, such as other masses, clusters of calcifications, or architectural distortions. When the goal is to determine the appropriate course of action, however, what matters are lesions with a similar level of suspicion as summarised by the BI-RADS category \citep{dorsi2013birads}, along with their clinical outcomes. Users of a pathology retrieval tool have explicitly requested this level of control over how ``similarity'' is defined \citep{cai2019human}.
+
+Existing models do not offer this flexibility. If loss weights are fixed, a new model must be trained to achieve a different balance. In models that take weights as input \citep{dosovitskiy2020yoto}, the entire gallery must be re-embedded whenever the weights are adjusted; furthermore, combining two independently trained similarity metrics at query time is problematic, as they operate on different scales. In fact, commonly used methods make it difficult to address the second type of question. Fine-tuning a model based on the type of finding tends to erase BI-RADS-related information from the embeddings; consequently, in an external dataset, the neighbouring lesions may end up having a different BI-RADS category from the query lesion (\sectionref{sec:compare}).
+
+STEER enables a choice between two concepts within a single, fine-tuned model (\figureref{fig:method}), based on a single observation. The clinical relevance of one lesion to another can be written as a $w$-weighted sum of a finding overlap and a BI-RADS kernel, and a model similarity of the same form can match it for every $w$. By training against a contrastive objective using a random $w$ for each anchor, we produce a single model that can be steered at inference time. Our contributions are the following.
+\begin{tightlist}
+\item A steerable, graded contrastive loss function whose similarity has the form of the clinical relevance, with the condition under which a single model is optimal for all trade-offs;
+\item A scalar \emph{suspicion axis} that ranks biopsy-proven malignancy on an unseen external dataset, also within the BI-RADS 3 and 4 categories;
+\item A method combining label-free distillation from nine frozen encoders with weight averaging, which elevates a single model to the performance level of an ensemble (committee) and recovers BI-RADS information;
+\item An evaluation framework based on pre-specified hypotheses, three random initializations, patient-cluster bootstrapping, and zero-shot external testing, with a reporting protocol that also accounts for hypotheses that fail to be validated.
+\end{tightlist}
+
+% ------------------------------------------------------------------------------------------------
+\section{Related Work}
+
+Retrieval systems for mammography have employed learned similarity functions \citep{elnaqa2004similarity}, indexed descriptors \citep{jiang2015scalable}, multi-view similarity \citep{jouirou2021multiview}, and foundation model features \citep{denner2025foundation}, while case-based reasoning has rendered mass classification interpretable \citep{barnett2021iaia}. These approaches generally maintain a fixed notion of relevance, such as finding type or pathology.
+
+In contrastive learning, supervised contrastive learning \citep{khosla2020supcon} treats a given pair as either relevant or irrelevant; graded variants further refine this by assigning weights to pairs based on metadata \citep{dufumier2021yaware,dufumier2023kernel}, label rankings \citep{zha2023rnc}, sample similarity graphs \citep{sobal2024xsample}, or the overlap of hierarchical labels \citep{lan2026biohicl}. \citet{vock2026geometric} demonstrated that, under a weighted InfoNCE objective, the optimal similarity corresponds to the logarithm of the assigned weight. Each of these methods learns a geometry for a single weighting; STEER learns a geometry for an entire family of weightings.
+
+Other studies learn multiple notions of similarity concurrently. Conditional similarity networks \citep{veit2017csn} and multi-similarity contrastive learning \citep{mu2023mscon} learn distinct projections for each concept, which are subsequently combined. Approaches such as loss-conditional training \citep{dosovitskiy2020yoto} and Pareto hypernetworks \citep{navon2021pareto} incorporate objective weights directly into the network; consequently, each new weighting scheme necessitates a forward pass for every item in the gallery. In contrast, STEER embeds this trade-off within the similarity function itself, meaning that adjusting the weight $w$ simply requires re-ranking the stored embeddings.
+
+% ------------------------------------------------------------------------------------------------
+\section{Method}
+\label{sec:method}
+
+\begin{figure}[t]
+\floatconts
+  {fig:method}
+  {\caption{Overview of STEER. The encoder maps the ROI crop to a finding embedding $z$ and a suspicion axis $s$, which $\Sim_w$ combines with a weight $w$ (bottom left). Training matches $\Sim_w$ to the clinical relevance $R_w$ (bottom right). At top right, a test query and its top-4 neighbours at $w=1$ and $w=0.3$; orange BI-RADS badges equal the query's.}}
+  {\includegraphics[width=\linewidth]{figures/fig_overview_v2.pdf}}
+\end{figure}
+
+Each lesion $i$ is a box on a mammogram with one or more findings $Y_i\subseteq\{$mass, calcification, distortion$\}$ and a BI-RADS category $B_i$. Given a query lesion, the task is to retrieve similar lesions of other patients. For a weight $w$ between 0 and 1, we define how relevant lesion $j$ is to lesion $i$ as
+\begin{equation}
+R_w(i,j)=w\,\Jac(Y_i,Y_j)+(1-w)\,k_\sigma(B_i,B_j),\qquad k_\sigma(a,b)=e^{-(a-b)^2/2\sigma^2}.
+\label{eq:rel}
+\end{equation}
+The first term measures how many findings the two lesions share, using the Jaccard index $\Jac$. The second term measures how close their BI-RADS categories are. It is 1 when the two categories are the same and gets smaller as they move apart ($\sigma=1$; other values are tested in \appendixref{app:ablation}). When $w=1$, relevance depends only on the findings. When $w=0$, it depends only on the BI-RADS categories. A lesion can have more than one finding. For example, a calcified mass and a plain mass share one of their two findings, so their finding term is 0.5.
+
+We crop each lesion around its bounding box and encode it with DINOv2-B \citep{oquab2024dinov2} adapted with LoRA \citep{hu2022lora}. The model gives two outputs. The first is a finding embedding $z$ with 384 numbers, and the second is a single number $s$, the suspicion axis, where a higher value means a more suspicious lesion. The model similarity has the same form as the relevance,
+\begin{equation}
+\Sim_w(i,j)=w\cos(z_i,z_j)+(1-w)\,k_\rho(s_i,s_j).
+\label{eq:sim}
+\end{equation}
+Its second part is 1 when two lesions have the same value of $s$ and gets smaller as they move apart, and its width $\rho$ is learned.
+
+Two simple losses give $z$ and $s$ their meaning. A linear head on $z$ predicts the findings with a binary cross-entropy $L_{find}$. For $s$ we use a cumulative-link loss \citep{mccullagh1980ordinal}, which places the lesions on the axis in BI-RADS order. It learns two cut-points $\theta_3<\theta_4$ on the axis, and a lesion is penalised when its value of $s$ falls outside the interval of its BI-RADS category. For the lesions $I$ of a batch,
+\begin{equation}
+L_{CL}=-\tfrac{1}{|I|}\textstyle\sum_{i}\log\big[F(\theta_{B_i}-s_i)-F(\theta_{B_i-1}-s_i)\big],\qquad F(x)=(1+e^{-x})^{-1}.
+\label{eq:cl}
+\end{equation}
+
+The main loss, $L_{steer}$, teaches the model similarity to follow the clinical relevance. For each lesion $i$ in a batch, we pick a random weight $w_i$ between 0 and 1. We then rank the other lesions $A_i$ of the batch twice, once by their relevance to lesion $i$ and once by their model similarity to it. Both rankings are turned into probabilities with a softmax, $q_i(j)\propto\exp(R_{w_i}(i,j)/\tau)$ for the relevance and $p_i(j)\propto\exp(\Sim_{w_i}(i,j)/\tau)$ for the model, and the loss measures how much the two differ with the KL divergence,
+\begin{equation}
+L_{steer}=\tfrac{1}{|I|}\textstyle\sum_i\mathrm{KL}(q_i\,\Vert\,p_i),\qquad L=L_{find}+L_{CL}+L_{steer},
+\label{eq:steer}
+\end{equation}
+with $\tau=0.1$. The loss is small when the model puts the most relevant lesions at the top. Because each lesion gets a different $w$, the model learns to rank well for every $w$, not only for one. Lesions of the same patient are left out of $A_i$.
+
+$L_{steer}$ is zero for every $w$ at once if the model meets two conditions for each lesion $i$. First, the cosine of the embeddings follows the finding overlap, $\cos(z_i,z_j)=\Jac(Y_i,Y_j)+c_1$. Second, the kernel on the axis follows the BI-RADS kernel, $k_\rho(s_i,s_j)=k_\sigma(B_i,B_j)+c_2$. Here $c_1$ and $c_2$ are constants that may differ between query lesions but not between the lesions $j$ they are compared with. The two conditions are also necessary. The KL term is zero only when the model similarity and the relevance differ by a constant, and setting $w=1$ and $w=0$ gives the two conditions one at a time. Neither condition depends on $w$, so a model that meets both is optimal for every $w$.
+
+Both conditions can be met. Finding sets can be placed as unit vectors whose cosines equal their Jaccard index \citep{bouchard2013jaccard}, and an axis proportional to the BI-RADS category, $s_i=(\rho/\sigma)B_i$, meets the second.
+
+The labels give only the finding type and the BI-RADS category of a lesion, not everything about how it looks. We therefore also learn from nine frozen encoders that need no labels, namely four DINOv2 models \citep{oquab2024dinov2,darcet2024registers}, four DINOv3 models \citep{simeoni2025dinov3} and RAD-DINO \citep{perezgarcia2025raddino}. They give a similarity $c_{ij}$ that tells how alike two training lesions look (\appendixref{app:impl}), and following \citet{park2019rkd} the knowledge distillation (KD) loss
+\begin{equation}
+L_{KD}=\tfrac{1}{|I|}\textstyle\sum_i\mathrm{KL}\big(\mathrm{softmax}_{j\in A_i}(c_{ij}/\tau)\,\Vert\,\mathrm{softmax}_{j\in A_i}(\cos(z_i,z_j)/\tau)\big)
+\end{equation}
+makes the model's cosine similarity follow the same ranking. It is added to $L$ with weight 0.3.
+
+Finally, we average the weights of five runs that differ only in data order and augmentation, a model soup \citep{wortsman2022soups}. The result is still a single model. At test time, changing $w$ only re-ranks the stored gallery. Optionally, we average the crop with its mirror image (TTA) and expand the query with its nearest neighbours ($\alpha$QE, \citealp{radenovic2019finetuning}). We call STEER with KD, soup, TTA and $\alpha$QE STEER-full.
+
+% ------------------------------------------------------------------------------------------------
+\section{Experimental Setup}
+\label{sec:setup}
+
+We train on the VinDr-Mammo dataset \citep{nguyen2023vindr}, which was collected at hospitals in Vietnam and provides finding boxes with BI-RADS categories and an official train/test split. We set aside a patient-disjoint validation set and keep the boxes with a mass, a suspicious calcification or an architectural distortion. Focal asymmetry is defined against the other breast and is left to a bilateral model. This leaves 1,236, 181 and 358 lesions from 500, 77 and 155 patients for training, validation and testing (\tableref{tab:data}). For external testing we use the CMMD dataset \citep{cui2021cmmd,cai2023cmmd}, which was collected in China, with the TOMPEI-CMMD lesion outlines \citep{tompei2025cmmd} of its oblique views converted to boxes. It contains 1,702 lesions from 1,317 patients; BI-RADS categories (2--5) and biopsy results are given per breast, and 88\% of the lesions are malignant. CMMD was never used for training or hyperparameter selection, but before the experiments we split it by patient into two halves and used the first half, together with the validation set, to decide whether to keep distillation and weight averaging. All three datasets are public (licences in \appendixref{app:impl}).
+
+\begin{table}[!tb]
+\floatconts
+  {tab:data}
+  {\caption{Lesions per split. A box may carry several findings; boxes with only a focal asymmetry are excluded. CMMD gives BI-RADS and biopsy results per breast; VinDr-Mammo has no biopsy results (n/a). Malig., malignant.}}
+  {\setlength{\tabcolsep}{3.4pt}
+  \begin{tabular}{@{}lrrrrrcr@{}}
+  \toprule
+  Split & Patients & Lesions & Mass & Calc. & Dist. & BI-RADS 2/3/4/5 & Malig. \\
+  \midrule
+  % rows from tables/tab_data_v3_rows.tex
+VinDr-Mammo train & 500 & 1{,}236 & 863 & 376 & 80 & 0 / 452 / 619 / 165 & n/a \\
+VinDr-Mammo val & 77 & 181 & 126 & 52 & 15 & 0 / 65 / 91 / 25 & n/a \\
+VinDr-Mammo test & 155 & 358 & 237 & 115 & 24 & 0 / 142 / 166 / 50 & n/a \\
+CMMD (external) & 1{,}317 & 1{,}702 & 1{,}072 & 570 & 60 & 64 / 236 / 464 / 938 & 1{,}502 \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+Box crops are resized to $224^2$ pixels. LoRA (rank 16) adapts all twelve blocks, giving 3.15\,M trainable parameters. We train for 40 epochs with AdamW and a batch size of 32, keeping the epoch with the best validation $J$ at $w=1$. A run takes 11 minutes on one 8\,GB laptop GPU; distillation adds 3\%. We use three seeds per configuration and five runs per soup. Preprocessing, augmentation and all hyperparameters are listed in \appendixref{app:impl}.
+
+For evaluation, each lesion queries all other lesions of its split, except those of the same patient. A gallery lesion is relevant if it shares a finding with the query, and our main metric is $J=\frac12(\text{mAP@10}+\text{macro mAP@10})$. The macro average is taken over findings so that the rare distortions count as much as the frequent masses. Closeness in BI-RADS category is measured by MAD@5, the mean absolute BI-RADS difference between the query and its top five. On CMMD we also use the neighbours' biopsy results. Path@5 is the share of the top five with the query's result (averaged over benign and malignant queries), and kNN-AUC the malignancy AUC of the similarity-weighted malignant share of the top ten; neither depends on the malignant prevalence. Seed-averaged per-query values are compared with a two-sided patient-cluster paired bootstrap \citep{field2007clustered} (5,000 resamples; 2,000 for AUCs). Hypotheses were written down before each run, and all choices used validation data only.
+
+All fine-tuned baselines share encoder, LoRA, heads, augmentation, schedule and model selection with STEER and differ only in the loss. The simplest, finding-only fine-tuning, trains for finding type alone with $L_{find}$. The others each add one idea to it, namely SupCon; the graded loss of \equationref{eq:steer} at a fixed $w=0.7$ on $z$, a kernel-weighted contrastive loss \citep{dufumier2021yaware}; YOTO \citep{dosovitskiy2020yoto}, where FiLM conditions the projection on $w$ and the gallery is re-embedded for every $w$; an ordinal BI-RADS head on $z$ (squared EMD \citep{hou2016emd}, $\lambda\in\{0.3,1,3\}$); and $s$ with $L_{CL}$ but no $L_{steer}$, steered after training like a multi-similarity model \citep{veit2017csn,mu2023mscon}. We also report the frozen encoder and a committee, which ranks lesions by the similarity $c_{ij}$ of the nine frozen encoders without any training.
+
+% ------------------------------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+A radiologist may ask two questions about a lesion, namely what it is and how suspicious it is. We first show that STEER answers both with one model by moving the dial $w$ (\sectionref{sec:steer}). We then show that this costs nothing in finding retrieval (\sectionref{sec:compare}), and finally that the suspicion axis agrees with biopsy results it never saw (\sectionref{sec:axis}). Values are means over three seeds, and $p$-values come from the patient-cluster bootstrap.
+
+\subsection{Steering at Query Time}
+\label{sec:steer}
+\begin{figure}[!tb]
+\floatconts
+  {fig:examples}
+  {\caption{Two selected VinDr-Mammo test queries and their five nearest neighbours at $w=1$ and $w=0.5$ (one STEER run). Orange badges mark a BI-RADS category equal to the query's. The queries were chosen among those whose neighbours change most in BI-RADS category.}}
+  {\includegraphics[width=0.86\linewidth]{figures/fig_examples.pdf}}
+\end{figure}
+
+\figureref{fig:examples} shows how the retrieval process works on two test lesions. When $w=1$, the model returns five lesions of the same type as the query, but with mixed BI-RADS categories. When we lower $w$ to 0.5, the model still returns lesions of the same type, and now all five also have the same BI-RADS category as the query. This happens both for a highly suspicious lesion (BI-RADS 5) and for a probably benign one (BI-RADS 3).
+
+The same happens across the whole test set. When $w$ goes from 1 to 0.5, 72\% of the five returned lesions change on VinDr-Mammo and 73\% on CMMD (\figureref{fig:steer}). On VinDr-Mammo, the new lesions are closer to the query in BI-RADS category. The mean BI-RADS difference between the query and its five neighbours drops by 0.062 ($p<0.001$), while the finding retrieval score $J$ stays the same. On CMMD, $J$ drops slightly, by 0.008, while the returned lesions become closer to the query both in BI-RADS category and in biopsy result. If $w$ is lowered all the way to 0, the model no longer finds lesions of the same type ($J$ falls to 0.455). So in practice, $w=1$ answers ``what is this lesion?'' and $w\approx0.5$ answers ``how suspicious is it?''.
+
+\begin{figure}[!tb]
+\floatconts
+  {fig:steer}
+  {\caption{Steering at query time ($w=1,0.9,\dots,0.1$; $w=1$ at the upper end of each curve; three seeds). (a, b) Finding retrieval against the BI-RADS distance of the top five (axis reversed, so that right is closer in BI-RADS category); BI-RADS head for $\lambda=0.3$ (left diamond) and 1. (c) Malignancy AUC of the ten nearest CMMD neighbours. FT is finding-only fine-tuning; dashed lines are rankings independent of $w$.}}
+  {\includegraphics[width=0.74\linewidth]{figures/fig_steer.pdf}}
+\end{figure}
+
+We also tested other models that let the user change $w$. YOTO is trained for every $w$ like STEER, but its results hardly change when $w$ is moved. Only about one in five returned lesions changes at $w=0.5$ (19\% on VinDr-Mammo and 22\% on CMMD). On CMMD, however, YOTO finds lesions of the same type slightly better than STEER at the same BI-RADS closeness ($J$ 0.649 vs.\ 0.638), so our expectation that STEER would be better was wrong here. A separate BI-RADS head also returns lesions closer in BI-RADS category than STEER alone, so this expectation was wrong too. With distillation added, however, STEER returns lesions closer in BI-RADS category than the head at the same $J$ on CMMD ($p<0.001$) and predicts biopsy results best at every $w$ (\figureref{fig:steer}c).
+
+\begin{table}[!tb]
+\floatconts
+  {tab:compare}
+  {\caption{Retrieval at $w=1$ on the VinDr-Mammo test split (358 queries) and on CMMD (1,702 queries, no adaptation). Mean of three seeds, unless a single merged model; the SD of $J$ over seeds is at most 0.014 on the test split and 0.008 on CMMD (YOTO 0.017 and 0.011). The baselines follow SupCon \citep{khosla2020supcon}, the kernel-weighted loss of \citet{dufumier2021yaware} (graded, $w=0.7$), YOTO \citep{dosovitskiy2020yoto} and an ordinal BI-RADS head \citep{hou2016emd}. STEER-full and the committee use $\alpha$QE. The columns macro, MAD, Path and kNN give macro mAP@10, MAD@5, Path@5 and kNN-AUC. Best in bold, second underlined; $^\dagger$ and $^\ddagger$ mark a $J$ significantly above or below finding-only fine-tuning (FT; $p<0.05$), and indented rows add one component to it.}}
+  {\setlength{\tabcolsep}{1.6pt}%
+  \begin{tabular}{@{}lcccccccccc@{}}
+  \toprule
+   & \multicolumn{4}{c}{VinDr-Mammo test} & \multicolumn{6}{c}{CMMD (external)} \\
+  \cmidrule(lr){2-5}\cmidrule(lr){6-11}
+  Method & $J\uparrow$ & mAP$\uparrow$ & macro$\uparrow$ & MAD$\downarrow$ & $J\uparrow$ & mAP$\uparrow$ & macro$\uparrow$ & MAD$\downarrow$ & Path$\uparrow$ & kNN$\uparrow$ \\
+  \midrule
+  % rows from tables/tab_compare_v4_rows.tex
+Frozen encoder & .733$^\ddagger$ & .829 & .636 & .508 & .592$^\ddagger$ & .694 & .489 & .681 & .580 & .733 \\
+Finding-only FT & .763 & .839 & .687 & .514 & .622 & .724 & .520 & .724 & .566 & .721 \\
+\quad + SupCon & .762 & .850 & .673 & .523 & .619 & .726 & .513 & .704 & .561 & .689 \\
+\quad + graded & .772 & .855 & .688 & \underline{.451} & .624 & .728 & .520 & .673 & .583 & .739 \\
+\quad + YOTO & \underline{.783}$^\dagger$ & .855 & \underline{.711} & .455 & .647$^\dagger$ & .743 & \textbf{.552} & \underline{.659} & .595 & .745 \\
+\quad + BI-RADS head & .769 & .850 & .688 & \textbf{.440} & .634$^\dagger$ & .737 & .532 & .666 & .595 & \underline{.763} \\
+Committee & .781 & \textbf{.887} & .675 & .566 & \underline{.648}$^\dagger$ & \textbf{.766} & .530 & .796 & \underline{.598} & .678 \\
+\midrule
+STEER & \underline{.783}$^\dagger$ & .865 & .700 & .522 & .641$^\dagger$ & .745 & .536 & .708 & .572 & .727 \\
+STEER-full & \textbf{.808}$^\dagger$ & \underline{.885} & \textbf{.732} & .456 & \textbf{.649}$^\dagger$ & \underline{.756} & \underline{.541} & \textbf{.640} & \textbf{.614} & \textbf{.773} \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Comparison with Baselines}
+\label{sec:compare}
+\tableref{tab:compare} compares all models at $w=1$, where relevance depends only on the findings. Finding-only fine-tuning trains the encoder with the finding loss alone and is our reference. Each indented row adds one idea to it, and the committee uses the nine frozen encoders without training. Higher $J$ means better finding retrieval, and lower MAD@5 means neighbours closer in BI-RADS category. The table answers three questions.
+
+First, we check what happens when the model is trained only for finding type. It finds lesions of the same type better than the frozen encoder ($J$ $+0.030$). But on CMMD, the lesions it returns are less similar to the query in BI-RADS category (MAD@5 $+0.044$, $p<0.001$) and in biopsy result (Path@5 $-0.013$, $p=0.030$). The model also forgets BI-RADS information. A simple classifier that predicts BI-RADS from its features drops from 0.625 to 0.570 balanced accuracy. STEER is designed to fix this.
+
+The second question is whether STEER fixes this without losing finding retrieval. It does both. STEER improves $J$ over finding-only fine-tuning by 0.020 on VinDr-Mammo ($p=0.006$) and by 0.019 on CMMD ($p<0.001$), and its CMMD neighbours are also closer in BI-RADS category (MAD@5 $-0.017$, $p=0.013$). None of the ideas under the subheadings in the table achieve both objectives. Adding STEER's parts one at a time shows that both the suspicion axis and $L_{steer}$ contribute (\appendixref{app:ablation}).
+
+Third, we compare STEER-full with the committee, which combines nine frozen encoders. STEER-full is STEER with three additions, namely distillation, weight averaging and test-time steps. It is a single model, but it is better than the committee on VinDr-Mammo ($J$ 0.808, $+0.027$, $p=0.033$). On CMMD it finds lesions of the same type equally well, and the lesions it returns are much closer to the query in BI-RADS category and biopsy result (further metrics in \tableref{tab:full}).
+
+On the second half of CMMD, which played no role in any decision, STEER-full still beats finding-only fine-tuning ($J$ $+0.029$, $p<0.001$; first half $+0.021$). Only the gain of the weight averaging does not hold there ($+0.004$, $p=0.313$, against $+0.011$, $p=0.002$ on the first half).
+
+\subsection{Clinical Validation of the Suspicion Axis}
+\label{sec:axis}
+Finally, we check whether the suspicion axis is clinically meaningful. The model never saw a biopsy result during training. Still, on CMMD the axis gives higher values to lesions that biopsy found malignant than to benign ones, with an AUC of $0.778\pm0.015$ over three seeds. It works best for masses (0.83), less well for calcifications (0.68), and hardly at all for the rare distortions (0.54).
+
+The axis also separates malignant from benign lesions within the same BI-RADS category, with an AUC of 0.70 in BI-RADS 3 and 0.67 in BI-RADS 4 (\figureref{fig:axis}a). These are the categories in which the radiologist decides whether to biopsy, so the axis adds information beyond the radiologist's category.
+
+In CMMD, BI-RADS and biopsy results are given per breast, not per lesion. We therefore repeat the test on the 1,027 lesions that are the only lesion in their breast, where the label surely belongs to that lesion. The AUC stays at 0.750 (\figureref{fig:axis}b).
+
+\begin{figure}[!tb]
+\floatconts
+  {fig:axis}
+  {\caption{(a) Seed-mean standardised $s$ on CMMD by BI-RADS and biopsy result, with the malignancy AUC per category (none for BI-RADS 5, with five benign lesions). (b) Retrieval on the 1,027 CMMD lesions alone in their breast ($w=1$; seed means).}}
+  {\begin{minipage}[c]{0.33\linewidth}\centering
+   \textbf{(a)}\\[2pt]
+   \includegraphics[width=\linewidth]{figures/fig_axis.pdf}
+   \end{minipage}\hfill
+   \begin{minipage}[c]{0.61\linewidth}\centering
+   \textbf{(b)}\\[4pt]
+   {\setlength{\tabcolsep}{2pt}
+   \begin{tabular}{@{}lccccc@{}}
+   \toprule
+   Model & $J$ & MAD & Path & kNN & $s$-AUC \\
+   \midrule
+   % rows from tables/tab_single_short_rows.tex
+Finding-only FT & 0.762 & 0.815 & 0.572 & 0.708 & n/a \\
+\quad + YOTO & 0.779 & 0.722 & 0.593 & 0.740 & n/a \\
+STEER & 0.773 & 0.796 & 0.562 & 0.698 & 0.750 \\
+STEER + KD & 0.785 & 0.702 & 0.601 & 0.758 & 0.732 \\
+   \bottomrule
+   \end{tabular}}
+   \end{minipage}}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:disc}
+
+The effect of distillation was the clearest surprise. A teacher without labels did not change finding retrieval, but it brought the neighbours closer in BI-RADS category and biopsy result and raised the accuracy of the simple BI-RADS classifier above that of the frozen encoder. The labels describe a lesion only by its finding type, while the teacher also sees its texture and margins, which probably carry part of what the BI-RADS category describes.
+
+Putting the trade-off into the similarity rather than into the network matters in practice. With STEER the gallery is embedded once, and changing $w$ only recombines two stored similarities, which takes milliseconds even for large galleries. A radiologist could use $w=1$ to see lesions of the same type and $w\approx0.5$ to see lesions of a similar BI-RADS category on the same screen.
+
+The suspicion axis ranks lesions well but is not calibrated. Its cut-points give a test BI-RADS accuracy of only 0.62 ($\kappa$ 0.49), and on CMMD 93\% of one run's lesions lie between them. The order of the lesions on the axis therefore transfers across sites, but its level does not.
+
+Our study has several limitations. We used one training and one external dataset (oblique views, per-breast labels, 88\% malignant), and the first half of CMMD helped us decide on distillation and weight averaging. BI-RADS is a reader's opinion rather than ground truth, distortions are rare (24 test and 60 CMMD lesions), and we have not yet tested whether the dial helps radiologists in a reader study. Next steps are such a reader study, a per-site calibration of the axis, and a model that uses both breasts and both views, which would also allow focal asymmetries.
+
+% ------------------------------------------------------------------------------------------------
+\clearpage  % Acknowledgements, references, and appendix do not count toward the page limit
+
+\bibliography{references}
+
+\appendix
+
+\section{Further Metrics and Paired Comparisons}
+\label{app:paired}
+\begin{table}[!htb]
+\floatconts
+  {tab:full}
+  {\caption{Further metrics at $w=1$ (seed means). R@$k$ counts queries with a relevant lesion in the top $k$, mP@5 averages P@5 over findings, Mass, Calc.\ and Dist.\ give AP@10 per finding, and BR@$k$ is the share of the top $k$ with the query's BI-RADS.}}
+  {\setlength{\tabcolsep}{1.9pt}
+  \begin{tabular}{@{}lccccccccccc@{}}
+  \toprule
+   & \multicolumn{6}{c}{Finding retrieval} & \multicolumn{3}{c}{AP@10 per finding} & \multicolumn{2}{c}{BI-RADS match} \\
+  \cmidrule(lr){2-7}\cmidrule(lr){8-10}\cmidrule(lr){11-12}
+  Model & R@1 & R@5 & R@10 & P@5 & P@10 & mP@5 & Mass & Calc. & Dist. & BR@1 & BR@5 \\
+  \midrule
+  % rows from tables/tab_full_v4_rows.tex
+\multicolumn{12}{l}{\textit{VinDr-Mammo test}} \\
+Finding-only FT & .875 & .978 & .985 & .877 & .879 & .759 & .879 & .854 & .326 & .573 & .522 \\
+STEER & .896 & .974 & .982 & .895 & .898 & .754 & .914 & .872 & .315 & .541 & .523 \\
+STEER-full & .911 & .972 & .978 & .908 & .908 & .788 & .921 & .916 & .358 & .609 & .566 \\
+Committee & .900 & .955 & .966 & .903 & .905 & .710 & .939 & .927 & .158 & .523 & .490 \\
+\midrule
+\multicolumn{12}{l}{\textit{CMMD}} \\
+Finding-only FT & .800 & .944 & .965 & .791 & .787 & .599 & .792 & .660 & .108 & .472 & .464 \\
+STEER & .813 & .939 & .963 & .805 & .803 & .601 & .811 & .689 & .108 & .483 & .474 \\
+STEER-full & .814 & .947 & .971 & .815 & .810 & .609 & .829 & .686 & .109 & .524 & .517 \\
+Committee & .804 & .914 & .932 & .808 & .807 & .581 & .848 & .688 & .054 & .438 & .443 \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{table}[!htb]
+\floatconts
+  {tab:paired}
+  {\caption{Paired differences (A minus B) with two-sided patient-cluster bootstrap $p$-values; lower MAD@5 is closer in BI-RADS category. FT is finding-only fine-tuning and kNN is kNN-AUC. Step-wise differences of \tableref{tab:stack} are given in \appendixref{app:ablation}.}}
+  {\setlength{\tabcolsep}{2pt}
+  \begin{tabular}{@{}lcccccccc@{}}
+  \toprule
+   & \multicolumn{2}{c}{$J$ test} & \multicolumn{2}{c}{$J$ CMMD} & \multicolumn{2}{c}{MAD@5 CMMD} & \multicolumn{2}{c}{kNN CMMD} \\
+  \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+  Comparison & $\Delta$ & $p$ & $\Delta$ & $p$ & $\Delta$ & $p$ & $\Delta$ & $p$ \\
+  \midrule
+  % rows from tables/tab_paired_v4_rows.tex
+\multicolumn{9}{l}{\textit{(a) Main comparisons}} \\
+FT vs.\ frozen & +.030 & .014 & +.030 & $<$.001 & +.044 & $<$.001 & $-$.013 & .406 \\
+STEER vs.\ FT & +.020 & .006 & +.019 & $<$.001 & $-$.017 & .013 & +.007 & .567 \\
+STEER vs.\ BI-RADS head & +.014 & .050 & +.006 & .082 & +.042 & $<$.001 & $-$.036 & .013 \\
+STEER vs.\ YOTO & $-$.001 & .918 & $-$.007 & .118 & +.049 & $<$.001 & $-$.018 & .193 \\
+STEER vs.\ YOTO, last ep. & +.007 & .332 & +.019 & $<$.001 & +.017 & .016 & $-$.011 & .391 \\
+STEER-full vs.\ committee & +.027 & .033 & +.001 & .931 & $-$.156 & $<$.001 & +.095 & $<$.001 \\
+\midrule
+\multicolumn{9}{l}{\textit{(b) Variants that did not help, against STEER}} \\
++\,frozen region nodes & +.002 & .799 & $-$.009 & .012 & +.013 &  &  &  \\
++\,box-refinement head & $-$.002 & .791 & $-$.002 & .570 & $-$.020 &  &  &  \\
++\,scanner-adversarial & $-$.007 & .218 & $-$.010 & $<$.001 & +.002 &  &  &  \\
+DINOv2-L encoder & $-$.026 & $<$.001 & $-$.004 & .346 & $-$.039 &  &  &  \\
+class-balanced sampling & $-$.009 & .138 & $-$.022 & $<$.001 & $-$.002 &  &  &  \\
+weight EMA & .000 & .978 & $-$.001 & .641 & +.007 &  &  &  \\
++\,BI-RADS head on $z$ & $-$.005 & .376 & $-$.007 & .002 & $-$.024 &  &  &  \\
+distillation weight 0.1 & +.001 & .918 & $-$.005 & .110 & +.032 &  &  &  \\
+distillation weight 1.0 & $-$.019 & .012 & $-$.012 & $<$.001 & $-$.001 &  &  &  \\
++\,focal asymmetries & $-$.008 & .258 & $-$.017 & $<$.001 & $-$.004 &  &  &  \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+The correlation between $\Sim_w$ and $R_w$, which the proposition predicts to be 1, is highest for STEER in five of six settings but stays well below 1 (\tableref{tab:diag}), so training reaches the optimum only in part.
+
+\begin{table}[!htb]
+\floatconts
+  {tab:diag}
+  {\caption{Per-query Pearson correlation between $\Sim_w$ and the clinical relevance $R_w$, which would be 1 under the proposition (seed means; best in bold). $^\S$ marks a model steered after training.}}
+  {\setlength{\tabcolsep}{5pt}
+  \begin{tabular}{lcccccc}
+  \toprule
+   & \multicolumn{3}{c}{VinDr-Mammo test} & \multicolumn{3}{c}{CMMD} \\
+  \cmidrule(lr){2-4}\cmidrule(lr){5-7}
+  Model & $w=1$ & $w=0.5$ & $w=0.2$ & $w=1$ & $w=0.5$ & $w=0.2$ \\
+  \midrule
+  % rows from tables/tab_diag_r_rows.tex
+Finding-only FT & 0.658 & 0.588 & 0.331 & 0.427 & 0.370 & 0.182 \\
+\quad + graded & 0.678 & 0.626 & 0.370 & 0.450 & 0.417 & 0.238 \\
+\quad + YOTO & 0.688 & 0.629 & 0.450 & 0.439 & 0.409 & \textbf{0.256} \\
+\quad + BI-RADS head$^\S$ & 0.638 & 0.626 & 0.441 & 0.451 & 0.420 & 0.249 \\
+\quad + axis $s$$^\S$ & 0.688 & 0.622 & 0.400 & 0.476 & 0.417 & 0.232 \\
+STEER & \textbf{0.713} & \textbf{0.653} & \textbf{0.455} & \textbf{0.493} & \textbf{0.425} & 0.208 \\
+STEER + KD & 0.665 & 0.576 & 0.426 & 0.454 & 0.325 & 0.161 \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Ablation and Robustness}
+\label{app:ablation}
+\tableref{tab:stack} adds the components one at a time. The suspicion axis alone gives part of the gain in $J$ (CMMD $+0.010$, $p=0.014$), and $L_{steer}$ adds finding mAP on top of it (CMMD $+0.016$, $p<0.001$). Distillation behaved differently from what we expected. It leaves $J$ unchanged but clearly helps on the clinical side (CMMD kNN-AUC $+0.054$, $p<0.001$) and raises the BI-RADS probe on $z$ to 0.670, above the frozen encoder. The label-free teacher seems to keep the appearance related to the BI-RADS category that finding-only training discards. The soup adds 0.012 CMMD $J$ and TTA with $\alpha$QE 0.011 test $J$. STEER is also robust. Enlarging the test boxes by 25\% or shifting them by 15\% changes its $J$ by at most 0.011, and setting $\sigma\in\{0.5,2\}$ or $\tau=0.2$ by at most 0.007; only a sharper $\tau=0.05$ costs 0.012.
+
+\begin{table}[!tb]
+\floatconts
+  {tab:stack}
+  {\caption{Ablation at $w=1$; each row adds components (three seeds; soups are single merged models of five runs). The column $s$ stands for the suspicion axis with $L_{CL}$. Best in bold, second underlined.}}
+  {\setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}cccccccccc@{}}
+  \toprule
+  \multicolumn{5}{c}{Components} & Test & \multicolumn{4}{c}{CMMD} \\
+  \cmidrule(lr){1-5}\cmidrule(lr){6-6}\cmidrule(lr){7-10}
+  $s$ & $L_{steer}$ & KD & soup & TTA+$\alpha$QE & $J\uparrow$ & $J\uparrow$ & MAD@5$\downarrow$ & Path@5$\uparrow$ & kNN-AUC$\uparrow$ \\
+  \midrule
+  % rows from tables/tab_stack_rows.tex
+ &  &  &  &  & 0.763 & 0.622 & 0.724 & 0.566 & 0.721 \\
+\checkmark &  &  &  &  & 0.780 & 0.632 & 0.711 & 0.583 & 0.732 \\
+\checkmark & \checkmark &  &  &  & 0.783 & 0.641 & 0.708 & 0.572 & 0.727 \\
+\checkmark & \checkmark & \checkmark &  &  & 0.785 & 0.643 & 0.648 & 0.604 & \textbf{0.781} \\
+\checkmark & \checkmark &  & \checkmark &  & 0.793 & \textbf{0.649} & 0.691 & 0.570 & 0.728 \\
+\checkmark & \checkmark & \checkmark & \checkmark &  & \underline{0.797} & \underline{0.645} & \textbf{0.637} & \textbf{0.618} & \underline{0.773} \\
+\checkmark & \checkmark & \checkmark & \checkmark & \checkmark & \textbf{0.808} & \textbf{0.649} & \underline{0.640} & \underline{0.614} & \underline{0.773} \\
+  \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Implementation Details}
+\label{app:impl}
+\paragraph{Preprocessing and augmentation.} Images are windowed with the DICOM VOI LUT and the 1st--99th intensity percentiles, and the tight box crop is resized to $224^2$ pixels. Training crops are cut from a window of 1.8 times the box with jitter (scale 0.85--1.3, log-aspect $\pm$0.1, shift $\pm$15\% of the box side), horizontal flips, gamma $e^{\pm0.25}$, contrast $\pm$15\% and brightness $\pm$0.08.
+
+\paragraph{Architecture and losses.} The feature $f=[\mathrm{CLS};\bar p]$ concatenates the $\ell_2$-normalised class token and the mean patch token. A Linear--LayerNorm--GELU projection with $\ell_2$ normalisation maps $f$ to $z\in\mathbb{R}^{384}$, and a two-layer MLP maps $f$ to $s$. $L_{find}$ is weighted by the negative-to-positive ratio of each finding. Training contains only BI-RADS 3 to 5, so two cut-points $\theta_3<\theta_4$ are enough ($\theta_2=-\infty$, $\theta_5=+\infty$). Lesions from the same study or image are excluded from $A_i$ because they belong to the same patient.
+
+\paragraph{Optimisation.} LoRA has rank 16, scale 1 and dropout 0.1 on the attention and MLP projections of all 12 blocks of DINOv2-B (3.15\,M trainable parameters). We use AdamW with a learning rate of $2\cdot10^{-4}$ and weight decay 0.01 for LoRA, and $10^{-3}$ and $10^{-4}$ for the heads, a batch size of 32, 40 epochs with 2 warm-up epochs and cosine decay, bfloat16 precision and gradient clipping at 1.0. The epoch with the best validation $J$ at $w=1$ is kept. A run takes 11 minutes on one 8\,GB NVIDIA RTX 4060 laptop GPU.
+
+\paragraph{Teacher features.} The nine teacher encoders are DINOv2 S, S with registers, B and L \citep{oquab2024dinov2,darcet2024registers}, DINOv3 S, S+, B and L \citep{simeoni2025dinov3}, and RAD-DINO \citep{perezgarcia2025raddino}. For each encoder we take the tight-crop $[\mathrm{CLS};\bar p]$, the mean in-box token of a window twice the lesion size, and that mean minus the mean token of a 3\,mm ring around the box. Each block is centred on its training mean and $\ell_2$-normalised, and $c_{ij}$ is the cosine of the concatenated features. Distillation adds 3\% to the median epoch time because these features are precomputed.
+
+\paragraph{Seeds, soups and query expansion.} Every configuration is trained with seeds 42, 123 and 2026. Soups average five runs that share the initialisation of LoRA and heads: each frozen weight $W_0$ becomes $W_0+\frac1K\sum_k B_kA_k$, where $B_k,A_k$ are the LoRA factors of run $k$, and the head parameters are averaged. Query expansion replaces the query's $z$ and $s$ by their average with its $n$ nearest gallery lesions under $\Sim_w$, weighted by $\max(\Sim_w,0)^\alpha$; $n\in\{1,2,3,5,10\}$ and $\alpha\in\{1,3\}$ are selected on validation data.
+
+\paragraph{Data licences.} VinDr-Mammo is distributed under the PhysioNet Restricted Health Data License 1.5.0, and CMMD and TOMPEI-CMMD under CC BY 4.0.
+
+\end{document}

@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Data, caches, results and weights (never commit: dataset licences)
+data/
+results/
+outputs/
+models/
+*.pt
+*.pth
+*.ckpt
+*.npy
+*.npz
+*.dcm
+*.zip
+
+# Demo export (contains dataset images)
+**/demo_static/data.js
+**/demo_static/full.js
+**/demo_static/img/
+**/demo_static/full/
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.bbl
+*.blg
+*.synctex.gz
+paper/**/main.pdf
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
