@@ -30,7 +30,7 @@ models/
 *.bbl
 *.blg
 *.synctex.gz
-paper/**/main.pdf
+# main.pdf of the submission is tracked on purpose
 
 # Editors / OS
 .vscode/

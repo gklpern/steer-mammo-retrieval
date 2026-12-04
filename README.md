@@ -242,8 +242,9 @@ The exported folder contains dataset images: keep it local.
 
 ## Paper
 
-`paper/midl2027/steer/` holds the LaTeX source. Figures that show mammograms (`fig_overview_v2.pdf`,
-`fig_examples.pdf`) are not included because of the dataset licences; regenerate them with the scripts above
+`paper/midl2027/steer/` holds the LaTeX source and the compiled submission (`main.pdf`); it compiles as is
+(`tectonic main.tex`). The figures that show mammograms (`fig_overview_v2.pdf`, `fig_examples.pdf`) are included as
+published in the paper; the scripts above regenerate them
 (`paper_v4_fig1.py` + `fig_overview_v2.tex`, `paper_midl_fig_examples.py`).
 
 ## Licence
