@@ -15,8 +15,8 @@ Sim_w(q, g) = w · cos(z_q, z_g) + (1 − w) · exp(−(s_q − s_g)² / 2ρ²)
 ```
 
 Training losses: finding BCE (`L_find`), cumulative-link loss on `s` (`L_CL`), the steering loss `L_steer`
-(KL between relevance and similarity rankings, with a random `w` per anchor) and label-free relational knowledge
-distillation from nine frozen encoders (`L_KD`, weight 0.3). **STEER-full** adds a uniform model soup of five runs,
+(KL between relevance and similarity rankings, with a random `w` per anchor) and a label-free KL divergence
+loss to the similarities of nine frozen encoders (`L_KL`, weight 0.3; flag `--kd-w`, as in CompRess). **STEER-full** adds a uniform model soup of five runs,
 flip TTA and α-query expansion; it is still a single model.
 
 ## Repository layout
@@ -32,7 +32,7 @@ scripts/
     build_cmmd_cache.py                             CMMD crop cache + frozen features from the TCIA download
     external_cmmd.py                                CMMD test set (label mapping, cache access)
     embed_frozen_backbones.py, build_window_cache.py,
-    window_bins.py                                  frozen-encoder features (KD teacher, committee)
+    window_bins.py                                  frozen-encoder features (teacher of L_KL, committee)
     exp42b_final_ccp.py                             committee of the nine frozen encoders (baseline)
     build_perturbed_cache.py                        user-like query boxes (box-robustness test)
     task3.py, featlib.py, rcache.py, cmmd_split.py  task definition, metrics, cache access, CMMD halves
@@ -118,7 +118,7 @@ python scripts/research/cmmd_split.py                         # pre-registered C
 an earlier detector study; STEER does not use them, and both scripts skip them when the file is absent (lesion
 indices do not change).
 
-### 2. Frozen-encoder features (KD teacher) and the committee baseline
+### 2. Frozen-encoder features (teacher of L_KL) and the committee baseline
 
 ```bash
 python scripts/research/embed_frozen_backbones.py --arrays tight_224 global_224 self_rand_224
@@ -146,13 +146,13 @@ python $T --tag S1-EMD-1  --birads-w 1                  # + ordinal BI-RADS head
 python $T --tag S1-EMD-3  --birads-w 3
 python $T --tag S3-AXIS   --axis                        # axis s, no L_steer
 python $T --tag S3-STEER  $ST                           # STEER
-python $T --tag S9b-KDRAW $ST --kd-w 0.3 --kd-teacher raw   # STEER + KD
+python $T --tag S9b-KDRAW $ST --kd-w 0.3 --kd-teacher raw   # STEER + L_KL
 
 # Appendix ablations (all on top of STEER)
 python $T --tag S3-STEER-L   $ST --enc dinov2_l --grad-ckpt          # DINOv2-L encoder
 python $T --tag S3-STEER-EMD $ST --birads-w 0.3                      # + BI-RADS head on z
-python $T --tag S9c-KD01     $ST --kd-w 0.1 --kd-teacher raw         # KD weight 0.1
-python $T --tag S9c-KD10     $ST --kd-w 1.0 --kd-teacher raw         # KD weight 1.0
+python $T --tag S9c-KD01     $ST --kd-w 0.1 --kd-teacher raw         # L_KL weight 0.1
+python $T --tag S9c-KD10     $ST --kd-w 1.0 --kd-teacher raw         # L_KL weight 1.0
 python $T --tag S4L-NODES    $ST --region                            # + frozen region nodes
 python $T --tag S5-LOC       $ST --win window24_640 --aug-scale-max 1.6 --aug-shift 0.2 --loc   # box-refinement head
 python $T --tag S6-ADV       $ST --adv-w 0.05                        # scanner-adversarial
@@ -186,7 +186,7 @@ done
 python scripts/research/single/soup_final.py S3-STEER/seed42 \
   S7-SOUP-I42/seed123 S7-SOUP-I42/seed2026 S7-SOUP-I42/seed7 S7-SOUP-I42/seed99           # STEER soup
 python scripts/research/single/soup_final.py --out S13-KDSOUP-I42 S9b-KDRAW/seed42 \
-  S13-KDSOUP-I42/seed123 S13-KDSOUP-I42/seed2026 S13-KDSOUP-I42/seed7 S13-KDSOUP-I42/seed99  # KD soup = STEER-full
+  S13-KDSOUP-I42/seed123 S13-KDSOUP-I42/seed2026 S13-KDSOUP-I42/seed7 S13-KDSOUP-I42/seed99  # L_KL soup = STEER-full
 ```
 
 Flip TTA and alpha-query expansion are applied at evaluation time (`paper_v4_export.py`).
@@ -226,7 +226,7 @@ are the `*_v4_rows.tex` of `paper_midl_tables.py`, and Fig. 1 is a hand arrangem
 Each lesion queries all other lesions of its split; lesions of the same patient are excluded. A gallery lesion is
 relevant if it shares a finding with the query. Main metric `J = ½ (mAP@10 + macro mAP@10)`; BI-RADS closeness
 `MAD@5`; on CMMD also `Path@5` and `kNN-AUC` from biopsy results. Comparisons use a two-sided patient-cluster paired
-bootstrap (5,000 resamples). CMMD is never used for training; only its first half informed the KD and soup decisions,
+bootstrap (5,000 resamples). CMMD is never used for training; only its first half informed the L_KL and soup decisions,
 and results on the held-out second half are reported separately.
 
 ## Demo
