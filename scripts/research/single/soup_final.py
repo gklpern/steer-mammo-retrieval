@@ -76,8 +76,9 @@ def main() -> None:
             print(f"  {sp:5s} w={w:.1f}  " + "  ".join(f"{n} {rows[(sp, w, n)][0]:.4f}/{rows[(sp, w, n)][1]:.3f}/{rows[(sp, w, n)][2]:.4f}"
                                                       for n in ("plain", "tta", "plain+aQE", "tta+aQE")))
     fin = {}
-    for fn in ("per_query_a.pt", "per_query_b.pt"):
-        fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
+    for fn in ("per_query_a.pt", "per_query_b.pt"):  # W3-C+AQE is in _a; _b (SAP2 systems) is optional
+        if fn == "per_query_a.pt" or (T3 / "exp42b_final_ccp" / fn).exists():
+            fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
     steer = torch.load(OUT_ROOT / "S3-STEER" / "final_system_perquery.pt", weights_only=False)
     for sp in ("test", "cmmd"):
         for name in ("plain", "tta+aQE"):

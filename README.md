@@ -111,6 +111,7 @@ python scripts/research/single/build_ft_cache.py              # 1.8x training wi
 
 # CMMD: crops with the same DICOM window and crop code, plus the frozen-encoder features (GPU)
 python scripts/research/build_cmmd_cache.py --dicom path/to/CMMD --embed
+python scripts/research/cmmd_split.py                         # pre-registered CMMD dev/conf halves (seed 2027)
 ```
 
 `create_official_test_study_split.py` and `build_research_cache.py` can also append Detector Negative candidates from
@@ -120,10 +121,11 @@ indices do not change).
 ### 2. Frozen-encoder features (KD teacher) and the committee baseline
 
 ```bash
-python scripts/research/embed_frozen_backbones.py
+python scripts/research/embed_frozen_backbones.py --arrays tight_224 global_224 self_rand_224
 python scripts/research/build_window_cache.py
+python scripts/research/window_features.py
 python scripts/research/window_bins.py
-python scripts/research/exp42b_final_ccp.py --systems W3-C
+python scripts/research/exp42b_final_ccp.py --systems W3-C --tag _a   # committee W3-C(+AQE)
 python scripts/research/single/committee_extra.py
 ```
 

@@ -408,8 +408,9 @@ def compare(ctx: Ctx, ref: dict, cur: dict) -> dict[str, dict]:
 
 def committee(ctx: Ctx) -> dict[str, dict]:
     fin = {}
-    for fn in ("per_query_a.pt", "per_query_b.pt"):
-        fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
+    for fn in ("per_query_a.pt", "per_query_b.pt"):  # W3-C+AQE is in _a; _b (SAP2 systems) is optional
+        if fn == "per_query_a.pt" or (T3 / "exp42b_final_ccp" / fn).exists():
+            fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
     res = {}
     y = {sp: ctx.y[sp].numpy() > 0 for sp in ("test", "cmmd")}
     for sp in ("test", "cmmd"):
@@ -676,7 +677,8 @@ def _half_ap(ctx: Ctx, runs: dict, key: str, hn: str, ix: np.ndarray, hm: list) 
     if key == "committee":
         fin = {}
         for fn in ("per_query_a.pt", "per_query_b.pt"):
-            fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
+            if fn == "per_query_a.pt" or (T3 / "exp42b_final_ccp" / fn).exists():
+                fin.update(torch.load(T3 / "exp42b_final_ccp" / fn, weights_only=False))
         ap = fin["W3-C+AQE"][f"cmmd_{hn}"]["ap_at_10"]
         assert len(ap) == len(ix)
         return ap

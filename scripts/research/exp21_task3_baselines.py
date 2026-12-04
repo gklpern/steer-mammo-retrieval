@@ -20,6 +20,7 @@ import torch.nn.functional as F
 
 sys.path.append(str(Path(__file__).resolve().parent))
 from exp10_final_system import FROZEN, feats_all  # noqa: E402
+from rcache import CACHE  # noqa: E402
 from external_cmmd import CMMD, OUT as CMMD_DIR  # noqa: E402
 from featlib import evaluate_sim, write_json, write_rows  # noqa: E402
 from heads import embed, train_head  # noqa: E402
@@ -33,7 +34,12 @@ class Features:
 
     def __init__(self, task: Task3) -> None:
         self.task = task
-        self.vin = {b: feats_all(b) for b in FROZEN + ["ft42", "ft123", "ft2026"]}
+        # ft42/ft123/ft2026: lesion embeddings of an earlier fine-tuned model (emb_lesion4_seed*), loaded only if
+        # present; the committee and STEER use the frozen encoders alone.
+        self.vin = {b: feats_all(b) for b in FROZEN}
+        for s in (42, 123, 2026):
+            if (CACHE / f"emb_lesion4_seed{s}").exists():
+                self.vin[f"ft{s}"] = feats_all(f"ft{s}")
         cm = CMMD()
         keep = [i for i, m in enumerate(cm.metas) if m["finding_categories"] in L3]
         self.cmmd_metas = [cm.metas[i] for i in keep]
@@ -41,6 +47,8 @@ class Features:
         for b in FROZEN:
             self.cmmd[b] = {a: cm.frozen(b, a)[keep] for a in ("tight_224", "global_224")}
         for s in (42, 123, 2026):
+            if not (CMMD_DIR / f"emb_lesion4_seed{s}").exists():
+                continue
             d = {}
             for a in ("tight_224", "global_224"):
                 x = F.normalize(torch.load(CMMD_DIR / f"emb_lesion4_seed{s}" / f"{a}.pt", weights_only=False)["embeddings"].float(), dim=-1)
