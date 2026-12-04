@@ -30,7 +30,8 @@ models/
 *.bbl
 *.blg
 *.synctex.gz
-# main.pdf of the submission is tracked on purpose
+# Generated paper tables and figures (only the final PDF is tracked)
+paper/midl2027/
 
 # Editors / OS
 .vscode/

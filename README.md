@@ -46,14 +46,14 @@ scripts/
     build_refine_windows.py, box_refine_eval.py,
     box_robustness.py                               inputs and evaluation of the ablations (Appendix)
     paper_v4_export.py                              every number of the paper -> numbers.json
-    paper_midl_tables.py                            table rows in the layout of main.tex
+    paper_midl_tables.py                            table rows in the layout of the paper
     paper_midl_robustness.py, paper_midl_s16.py     robustness checks
     paper_v4_figs.py, paper_v4_fig1.py,
     paper_midl_fig_examples.py                      figures
     timing_steer.py                                 re-ranking vs. re-embedding time
     demo_static_export.py, demo_static_full.py,
     demo_static/                                    local, offline retrieval demo
-paper/midl2027/steer/                               LaTeX source of the submission
+paper/STEER_MIDL2027.pdf                            the submitted paper
 ```
 
 No data, crops, embeddings, checkpoints or result files are included (see *Data*).
@@ -206,7 +206,7 @@ python scripts/research/single/box_refine_eval.py S5-LOC S3-STEER
 ```bash
 python scripts/research/single/paper_v4_export.py embed      # GPU
 python scripts/research/single/paper_v4_export.py tables     # -> results/research_2026_09/single/paper_v4/numbers.json
-python scripts/research/single/paper_midl_tables.py          # table rows in the layout of main.tex
+python scripts/research/single/paper_midl_tables.py          # table rows in the layout of the paper
 python scripts/research/single/paper_midl_robustness.py      # reads the box-robustness log
 python scripts/research/single/paper_midl_s16.py
 python scripts/research/single/paper_v4_figs.py steer axis
@@ -216,9 +216,8 @@ python scripts/research/single/timing_steer.py
 ```
 
 Every number quoted in the paper is read from `numbers.json` and `robustness_midl.json`; none is typed by hand.
-`main.tex` holds the table rows inline; they are the `*_v4_rows.tex` written by `paper_midl_tables.py`.
-Fig. 1 is `figures/fig_overview_v2.tex`, a hand-arranged layout of the exported assets: run
-`tectonic fig_overview_v2.tex` in `paper/midl2027/steer/figures/`.
+Tables and figures are written to `paper/midl2027/steer/tables/` and `figures/` (git-ignored); the paper's tables
+are the `*_v4_rows.tex` of `paper_midl_tables.py`, and Fig. 1 is a hand arrangement of the assets of `paper_v4_fig1.py`.
 
 ### Evaluation protocol
 
@@ -242,10 +241,7 @@ The exported folder contains dataset images: keep it local.
 
 ## Paper
 
-`paper/midl2027/steer/` holds the LaTeX source and the compiled submission (`main.pdf`); it compiles as is
-(`tectonic main.tex`). The figures that show mammograms (`fig_overview_v2.pdf`, `fig_examples.pdf`) are included as
-published in the paper; the scripts above regenerate them
-(`paper_v4_fig1.py` + `fig_overview_v2.tex`, `paper_midl_fig_examples.py`).
+[`paper/STEER_MIDL2027.pdf`](paper/STEER_MIDL2027.pdf) is the submitted paper.
 
 ## Licence
 
