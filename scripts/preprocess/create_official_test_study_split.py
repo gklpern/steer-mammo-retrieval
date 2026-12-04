@@ -31,7 +31,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--breast-metadata", type=Path, default=ROOT / "data" / "metadata" / "breast-level_annotations.csv")
     parser.add_argument("--legacy-split", type=Path, default=audit / "patient_split_v1.csv")
     parser.add_argument("--out-split", type=Path, default=audit / "study_split_official_test_v1.csv")
-    parser.add_argument("--candidate-csv", type=Path, default=detector / "full_no_finding_conf045.csv")
+    parser.add_argument("--candidate-csv", type=Path, default=detector / "full_no_finding_conf045.csv",
+                        help="optional: detector candidates on No-Finding images (not used by STEER); skipped if missing")
     parser.add_argument("--out-candidates", type=Path, default=detector / "full_no_finding_conf045_official_test_split.csv")
     return parser.parse_args()
 
@@ -65,7 +66,9 @@ def main() -> None:
         })
 
     rewritten: list[dict[str, object]] = []
-    for row in read_csv(args.candidate_csv):
+    if not args.candidate_csv.exists():
+        print(f"no detector candidates at {args.candidate_csv}; splitting the annotated studies only", flush=True)
+    for row in (read_csv(args.candidate_csv) if args.candidate_csv.exists() else []):
         study_id = row.get("study_id") or row.get("patient_id") or ""
         if study_id not in split_by_study:
             raise ValueError(f"Candidate row has unknown study: {study_id}")
@@ -86,7 +89,8 @@ def main() -> None:
         raise AssertionError("Official test study leaked into development splits")
 
     write_csv(args.out_split, split_rows)
-    write_csv(args.out_candidates, rewritten)
+    if rewritten:
+        write_csv(args.out_candidates, rewritten)
     summary = {
         "study_counts": dict(Counter(split_by_study.values())),
         "candidate_counts": dict(Counter(str(row["split"]) for row in rewritten)),

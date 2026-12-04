@@ -1,9 +1,7 @@
 """CMMD external test set for finding-level retrieval (TOMPEI-CMMD official MLO polygons).
 
-The crops and frozen-backbone embeddings were produced with the same DICOM window, crop and embedding
-code as the VinDr research cache. `prepare()` copies what the retrieval project needs into
-data/external/cmmd_tompei/ (read-only source: the TOMPEI-CMMD cache built from the CMMD zip and the
-official TCIA annotations), so that the retrieval experiments do not depend on another project folder.
+The crops and frozen-encoder features are built by build_cmmd_cache.py into data/external/cmmd_tompei/ with the same
+DICOM window, crop and embedding code as the VinDr research cache. CMMD is used only for testing.
 
 Label mapping to the four VinDr findings: mass -> Mass, calc -> Suspicious Calcification,
 dist -> Architectural Distortion, FAD (focal asymmetric density) -> Focal Asymmetry.
@@ -12,10 +10,6 @@ Fibroadenoma (FA, a histological label) and lipoma are excluded.
 from __future__ import annotations
 
 import csv
-import hashlib
-import os
-import json
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -23,50 +17,8 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = Path(os.environ.get("TOMPEI_CMMD_ROOT", ROOT.parent / "birads_reliability"))  # TOMPEI-CMMD preparation project
-SRC_CACHE = SRC / "cache" / "tompei_official_v1"
-SRC_ANN = SRC / "data" / "tompei_annotations"
 OUT = ROOT / "data" / "external" / "cmmd_tompei"
 LABEL_MAP = {"mass": "Mass", "calc": "Suspicious Calcification", "dist": "Architectural Distortion", "FAD": "Focal Asymmetry"}
-ARRAYS = ("tight_224", "square_224", "ctx2_224", "global_224", "self_rand_224")
-BACKBONES = ("dinov2_s", "dinov2_s_reg", "dinov2_b", "dinov2_l", "dinov3_s", "dinov3_splus", "dinov3_b", "dinov3_l", "rad_dino")
-
-
-def _md5(path: Path) -> str:
-    h = hashlib.md5()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def prepare() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    copied = {}
-    for name in ("boxes_meta.csv", "images_meta.csv", "config.json") + tuple(f"{a}.npy" for a in ARRAYS):
-        src, dst = SRC_CACHE / name, OUT / name
-        if not dst.exists():
-            shutil.copy2(src, dst)
-        copied[name] = _md5(dst) if dst.suffix != ".npy" else dst.stat().st_size
-    for b in BACKBONES:
-        (OUT / f"emb_frozen_{b}").mkdir(exist_ok=True)
-        for a in ARRAYS:
-            src, dst = SRC_CACHE / f"emb_frozen_{b}" / f"{a}.pt", OUT / f"emb_frozen_{b}" / f"{a}.pt"
-            if src.exists() and not dst.exists():
-                shutil.copy2(src, dst)
-    ann = OUT / "annotations"
-    ann.mkdir(exist_ok=True)
-    for name in ("TOMPEI-CMMD_clinical_data_v01_20250121.xlsx",):
-        if not (ann / name).exists():
-            shutil.copy2(SRC_ANN / name, ann / name)
-    breasts = SRC / "results" / "tables" / "tompei_official_breasts.csv"
-    if not (ann / "tompei_official_breasts.csv").exists():
-        shutil.copy2(breasts, ann / "tompei_official_breasts.csv")
-    (OUT / "provenance.json").write_text(json.dumps({
-        "source_cache": str(SRC_CACHE), "source_annotations": str(SRC_ANN),
-        "note": "crops/embeddings built with the VinDr research-cache code (VOI LUT + 1-99 pct window, same crop_resize, "
-                "embed_frozen_backbones.run); official TOMPEI-CMMD v01 MLO polygons (TCIA doi:10.7937/WEZW-BH22)",
-        "label_map": LABEL_MAP, "files": copied}, indent=2), encoding="utf-8")
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -107,7 +59,6 @@ class CMMD:
 
 
 if __name__ == "__main__":
-    prepare()
     c = CMMD()
     from collections import Counter
     print(len(c.metas), Counter(m["finding_categories"] for m in c.metas))

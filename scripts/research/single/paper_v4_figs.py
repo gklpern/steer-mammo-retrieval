@@ -1,4 +1,4 @@
-"""Figures of paper v4 (paper/lncs_v4/figures). Data: results/research_2026_09/single/paper_v4/numbers.json (written by
+"""Figures of the paper (paper/midl2027/steer/figures). Data: results/research_2026_09/single/paper_v4/numbers.json (written by
 paper_v4_export.py tables) and the eval.pt embeddings of the runs.
 
   python paper_v4_figs.py            # fig_method, fig_steer, fig_axis  (.pdf + .png)
@@ -31,7 +31,7 @@ from rcache import CACHE  # noqa: E402
 from task3 import L3, Task3  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
-FIG = ROOT / "paper" / "lncs_v4" / "figures"
+FIG = ROOT / "paper" / "midl2027" / "steer" / "figures"
 NUM = OUT_ROOT / "paper_v4" / "numbers.json"
 INK, INK2, GRID, SURF = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"
 C1, C2, C3, C4, C5, C6, REFC = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#8a8985"

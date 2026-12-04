@@ -69,7 +69,9 @@ def collect_records() -> list[dict[str, object]]:
             "birads": rec.birads, "x_min": rec.x_min, "y_min": rec.y_min, "x_max": rec.x_max, "y_max": rec.y_max,
             "detector_confidence": "",
         })
-    neg_rows = read_rows(NEG_CSV)
+    # Detector Negative candidates (YOLO on No-Finding images) belong to an earlier study and are not used by STEER;
+    # they are appended after the lesions, so the lesion indices of the cache do not depend on them.
+    neg_rows = read_rows(NEG_CSV) if NEG_CSV.exists() else []
     counters: dict[str, int] = defaultdict(int)
     for row in neg_rows:
         split = row["split"]

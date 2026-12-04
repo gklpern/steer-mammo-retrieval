@@ -1,9 +1,9 @@
-"""Numbers of paper v4 (paper/lncs_v4). Every table row, and every number the text quotes, is computed here from result
+"""Numbers of the paper (paper/midl2027/steer; first written for an earlier draft, v4). Every table row, and every number the text quotes, is computed here from result
 files; nothing is typed by hand.
 
   python paper_v4_export.py embed    # GPU, after training: plain + mirrored embeddings of the STEER seeds and the soups
   python paper_v4_export.py tables   # CPU: metrics, steering curves and paired bootstraps
-                                     #   -> paper/lncs_v4/tables/*.tex and results/research_2026_09/single/paper_v4/numbers.json
+                                     #   -> paper/midl2027/steer/tables/*.tex and results/research_2026_09/single/paper_v4/numbers.json
 
 Systems (VinDr val/test; CMMD zero-shot, never used for training or selection):
   single runs  eval.pt of every seed (plain embeddings at the val-selected epoch): S0-FROZEN-B, S0-FT-B, S2-SUPCON,
@@ -47,7 +47,7 @@ from featlib import eligibility, label_matrix  # noqa: E402
 from task3 import L3, OUT_ROOT as T3, Task3, paired_j  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
-PAPER = ROOT / "paper" / "lncs_v4"
+PAPER = ROOT / "paper" / "midl2027" / "steer"
 EXP = OUT_ROOT / "paper_v4"
 SPLITS = ("val", "test", "cmmd")
 W_GRID = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0)

@@ -8,4 +8,5 @@ safetensors==0.8.0
 pydicom==3.0.1
 pillow==12.1.1
 matplotlib==3.10.8
+pandas>=2.2          # audit_dataset.py, create_splits.py only
 truststore==0.10.4
